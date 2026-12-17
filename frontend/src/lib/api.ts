@@ -1,0 +1,72 @@
+import type {
+  Anomalies, AuditTrace, Evaluation, Guardrail, Incident, LogRecord, MetricSample, Profile,
+  Reveal, Scenarios, TriageRun,
+} from "../types/api";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** FastAPI sends `detail` as a string, or as a list of problems on 422. */
+function detailOf(body: unknown, fallback: string): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((d: { loc?: unknown[]; msg?: string }) => `${d.loc?.at(-1) ?? "field"}: ${d.msg}`).join("; ");
+  }
+  return fallback;
+}
+
+const RETRY_MS = 600;
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // Reads are safe to repeat, so a blip (a server restarting, a dropped socket) is retried once.
+  // Writes are never repeated.
+  const attempts = init?.method === "POST" ? 1 : 2;
+  let response: Response | null = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (attempt > 1) await new Promise((done) => setTimeout(done, RETRY_MS));
+    // A health check that hangs counts as a miss; long reads such as the evaluation have no limit.
+    const signal = path === "/health" ? AbortSignal.timeout(8000) : undefined;
+    response = await fetch(`/api${path}`, signal ? { ...init, signal } : init).catch(() => null);
+    if (response && ![502, 503, 504].includes(response.status)) break;
+  }
+  if (!response) throw new ApiError(0, "Cannot reach the app server. Is `npm run dev` still running?");
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, detailOf(body, response.statusText));
+  return body as T;
+}
+
+const post = <T>(path: string, body?: object) =>
+  request<T>(path, {
+    method: "POST",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+const ALL = "limit=10000"; // the default of 1000 would cut telemetry and audit rows short
+
+export const api = {
+  health: () => request<{ status: string; mode: string }>("/health"),
+  scenarios: () => request<Scenarios>("/scenarios"),
+  incidents: () => request<Incident[]>(`/incidents?${ALL}`),
+  incident: (id: string) => request<Incident>(`/incidents/${id}`),
+  simulate: (scenario: string, seed: number, profile: Profile) =>
+    post<Incident>(`/simulate/${scenario}?${new URLSearchParams({ seed: String(seed), profile })}`),
+  metrics: (cid: string) => request<MetricSample[]>(`/metrics?correlation_id=${cid}&${ALL}`),
+  logs: (cid: string) => request<LogRecord[]>(`/logs?correlation_id=${cid}&${ALL}`),
+  anomalies: (id: string) => request<Anomalies>(`/incidents/${id}/anomalies`),
+  runs: (cid?: string) => request<TriageRun[]>(`/triage?${cid ? `correlation_id=${cid}&` : ""}${ALL}`),
+  audit: (cid: string) => request<AuditTrace[]>(`/audit?correlation_id=${cid}&${ALL}`),
+  triage: (id: string) => post<TriageRun>(`/incidents/${id}/triage`),
+  decide: (runId: string, body: { decision: "approved" | "rejected"; approver: string; comment: string; plan_hash: string }) =>
+    post<TriageRun>(`/triage/${runId}/decision`, body),
+  resume: (runId: string) => post<TriageRun>(`/triage/${runId}/resume`),
+  reveal: (id: string) => request<Reveal>(`/incidents/${id}/reveal`),
+  guardrails: () => request<Guardrail[]>("/guardrails"),
+  evaluation: (seeds: number) => request<Evaluation>(`/evaluation?seeds=${seeds}`),
+};

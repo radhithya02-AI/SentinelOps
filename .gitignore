@@ -1,0 +1,32 @@
+# environments and secrets
+.venv/
+.env
+.env.*
+!.env.example
+.claude/
+
+# local data
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# caches and build output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
+
+# temporary and scratch files
+*.tmp
+*.log
+scratch/
+.DS_Store
+Thumbs.db

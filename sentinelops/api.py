@@ -1,0 +1,315 @@
+"""HTTP API. No auth: bind to localhost only. Approver names are self-reported."""
+
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from functools import cache
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .agent import ClaudeReasoner, Conflict, NotFound, PermissionDenied, TriageRunner
+from .agent.graph import MAX_STEPS, MIN_SUSTAINED, OPEN_RUNS
+from .agent.tools import MAX_TOOL_CALLS
+from .config import Settings
+from .evaluation import PROFILES, evaluate, evaluate_triage, training_runs
+from .ml import Ensemble
+from .schemas import (
+    ApprovalDecision,
+    AuditTrace,
+    Incident,
+    IncidentStatus,
+    LogRecord,
+    MetricSample,
+    Runbook,
+    Scenario,
+    TriageState,
+    TriageTarget,
+)
+from .simulator import generate
+from .simulator.decoys import runbook_library
+from .simulator.scenarios import SCENARIOS
+from .storage import SQLiteStore, Store
+
+Limit = Annotated[int, Query(ge=1, le=10_000)]
+TraceHeader = Annotated[str | None, Header(pattern=r"^[0-9a-f]{32}$")]
+Profile = Literal["clean", "hard"]
+NO_LABELS = {"ground_truth"}  # only /reveal returns it
+WEB = Path(__file__).parent / "web"
+
+
+def get_store(request: Request) -> Store:
+    return request.app.state.store
+
+
+StoreDep = Annotated[Store, Depends(get_store)]
+
+
+def build_runner(store: Store, settings: Settings, profile: Profile = "clean") -> TriageRunner:
+    """Fit detectors on that profile's healthy telemetry and wire the agent to the store."""
+
+    def mitigate(incident_id: str) -> None:
+        incident = store.get(Incident, incident_id)
+        if incident is None:
+            raise ValueError("incident not found")
+        store.put([incident.model_copy(update={"status": IncidentStatus.MITIGATED})])
+
+    library = runbook_library()
+    store.put(library)
+    reasoner = ClaudeReasoner(settings.llm_model) if settings.reasoner == "claude" else None
+    detector = Ensemble().fit(training_runs(profile))
+    return TriageRunner(store, detector, library, mitigate, reasoner)
+
+
+def find_incident(store: Store, incident_id: str) -> Incident:
+    found = store.get(Incident, incident_id)
+    if found is None:
+        raise HTTPException(404, "incident not found")
+    return found
+
+
+def profile_of(store: Store, incident: Incident) -> Profile:
+    """Which baseline matches this incident's telemetry, as recorded when it was simulated."""
+    for trace in store.list(AuditTrace, incident.correlation_id, 10_000):
+        if trace.action == "simulate" and trace.target == incident.id:
+            return trace.details.get("profile", "clean")
+    return "clean"
+
+
+def runs_for(store: Store, incident: Incident) -> list[TriageState]:
+    runs = store.list(TriageState, incident.correlation_id, 10_000)
+    return [r for r in runs if r.incident_id == incident.id]
+
+
+@cache  # deterministic, so one computation per seed count
+def scorecard(seed_count: int) -> dict:
+    seeds = range(100, 100 + seed_count)
+    profiles = {}
+    for name in PROFILES:
+        result = evaluate(name, seeds)
+        result["by_scenario"] = [
+            {"scenario": s, "detector": d, "recall": recall, "mean_ttd_s": ttd}
+            for (s, d), (recall, ttd) in result["by_scenario"].items()
+        ]
+        result["triage"] = evaluate_triage(name, seeds)
+        profiles[name] = result
+    return {
+        "seeds": [seeds.start, seeds.stop],
+        "profiles": profiles,
+        "mismatched_baseline": evaluate_triage("hard", seeds, baseline="clean"),
+    }
+
+
+def guardrails(store: Store, settings: Settings) -> list[dict]:
+    """Invariants checked against the audit log, then the configured limits."""
+    limit = 10_000
+    traces = store.list(AuditTrace, limit=limit)
+    approved = {
+        t.details["run_id"] for t in traces
+        if t.action == "decision" and t.details.get("decision") == "approved"
+    }
+    started = [t for t in traces if t.action == "action_started"]
+    unapproved = sum(t.details["run_id"] not in approved for t in started)
+    claims = [t.target for t in traces if t.action == "execution_claimed"]
+    repeats = len(claims) - len(set(claims))
+
+    def check(name: str, ok: bool, detail: str) -> dict:
+        # A truncated log proves nothing, so do not report it as passing.
+        status = "fail" if not ok else "unknown" if len(traces) >= limit else "ok"
+        return {"name": name, "status": status, "detail": detail}
+
+    return [
+        check("Every write had an approval", not unapproved,
+              f"{len(started)} actions, {unapproved} without approval"),
+        check("One remediation per incident", not repeats,
+              f"{len(claims)} remediations, {repeats} repeated"),
+        {"name": "Actions", "status": "info", "detail": f"simulated ({settings.mode} mode)"},
+        {"name": "Reasoner", "status": "info", "detail": settings.reasoner},
+        {"name": "Loop limits", "status": "info",
+         "detail": f"{MAX_STEPS} steps, {MAX_TOOL_CALLS} tool calls"},
+        {"name": "Blip filter", "status": "info",
+         "detail": f"anomalies under {MIN_SUSTAINED.seconds + 15} s escalate"},
+        {"name": "Authentication", "status": "warn",
+         "detail": "none: approver names are self-reported, keep on localhost"},
+    ]
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.store = SQLiteStore(settings.db_path)
+        app.state.runners = {
+            name: build_runner(app.state.store, settings, name) for name in PROFILES
+        }
+        # decide() and resume() use no detector, so any runner serves them.
+        app.state.runner = app.state.runners["clean"]
+        yield
+
+    app = FastAPI(title="SentinelOps", version="0.1.0", lifespan=lifespan)
+    # Without auth, refusing other Host names is what stops DNS rebinding.
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
+    )
+
+    @app.middleware("http")
+    async def content_policy(request: Request, call_next):
+        response = await call_next(request)
+        if not request.url.path.startswith(("/docs", "/redoc")):  # those load from a CDN
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; frame-ancestors 'none'"
+            )
+        return response
+
+    for error, code in ((NotFound, 404), (Conflict, 409), (PermissionDenied, 403)):
+        app.add_exception_handler(
+            error, lambda _, exc, code=code: JSONResponse({"detail": str(exc)}, status_code=code)
+        )
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok", "mode": settings.mode}
+
+    @app.get("/scenarios")
+    def scenarios():
+        return {
+            "scenarios": [{"id": s.value, "service": SCENARIOS[s].service} for s in Scenario],
+            "profiles": list(PROFILES),
+        }
+
+    @app.post("/simulate/{scenario}", status_code=201, response_model_exclude=NO_LABELS)
+    def simulate(
+        scenario: Scenario,
+        store: StoreDep,
+        seed: int | None = None,
+        profile: Profile = "clean",
+        x_trace_id: TraceHeader = None,
+    ) -> Incident:
+        seed = settings.seed if seed is None else seed
+        fault_args = PROFILES[profile][0]
+        bundle = generate(scenario, seed, tag="" if profile == "clean" else profile, **fault_args)
+        existing = store.get(Incident, bundle.incident.id)
+        if existing:  # writing it again would reopen a mitigated incident
+            return existing
+        store.put(bundle.records())
+        store.append_audit(
+            AuditTrace(
+                id=f"aud-{uuid4().hex}",
+                ts=datetime.now(UTC),
+                correlation_id=bundle.incident.correlation_id,
+                trace_id=x_trace_id or uuid4().hex,
+                actor="api",
+                action="simulate",
+                target=bundle.incident.id,
+                details={"seed": seed, "profile": profile},  # no scenario: it is the answer
+            )
+        )
+        return bundle.incident
+
+    @app.get("/incidents", response_model_exclude={"__all__": NO_LABELS})
+    def incidents(store: StoreDep, correlation_id: str | None = None, limit: Limit = 1000) -> list[Incident]:
+        return store.list(Incident, correlation_id, limit)
+
+    @app.get("/incidents/{incident_id}", response_model_exclude=NO_LABELS)
+    def incident(incident_id: str, store: StoreDep) -> Incident:
+        return find_incident(store, incident_id)
+
+    @app.get("/incidents/{incident_id}/anomalies")
+    def anomalies(incident_id: str, request: Request, store: StoreDep):
+        found = find_incident(store, incident_id)
+        profile = profile_of(store, found)
+        detector = request.app.state.runners[profile].detector
+        metrics = store.list(MetricSample, found.correlation_id, 10_000)
+        logs = store.list(LogRecord, found.correlation_id, 10_000)
+        if not metrics:
+            raise HTTPException(404, "no telemetry for this incident")
+        scores = detector.score(metrics, logs)
+        return {
+            "profile": profile,
+            # "Z" like every model field: the console compares these as text.
+            "times": [t.isoformat().replace("+00:00", "Z") for t in scores.features.times],
+            "scores": [round(float(v), 4) for v in scores.score],  # 1.0 is the threshold
+            "windows": detector.detect(metrics, logs),
+        }
+
+    @app.get("/incidents/{incident_id}/reveal")
+    def reveal(incident_id: str, store: StoreDep):
+        """The simulator's answer, for scoring a finished triage. Never read by the agent."""
+        found = find_incident(store, incident_id)
+        runs = runs_for(store, found)
+        if not runs or any(r.status in OPEN_RUNS for r in runs):
+            raise HTTPException(409, "finish triage (including the decision) before revealing")
+        truth = found.ground_truth
+        if truth is None:
+            raise HTTPException(404, "no ground truth for this incident")
+        return {
+            "ground_truth": truth,
+            "runs": [
+                {
+                    "id": r.id,
+                    "status": r.status,
+                    "runbook_correct": bool(r.finding) and r.finding.runbook_id == truth.runbook_id,
+                }
+                for r in runs
+            ],
+        }
+
+    @app.get("/metrics")
+    def metrics(store: StoreDep, correlation_id: str | None = None, limit: Limit = 1000) -> list[MetricSample]:
+        return store.list(MetricSample, correlation_id, limit)
+
+    @app.get("/logs")
+    def logs(store: StoreDep, correlation_id: str | None = None, limit: Limit = 1000) -> list[LogRecord]:
+        return store.list(LogRecord, correlation_id, limit)
+
+    @app.get("/runbooks")
+    def runbooks(store: StoreDep, limit: Limit = 1000) -> list[Runbook]:
+        return store.list(Runbook, limit=limit)
+
+    @app.get("/audit")
+    def audit(store: StoreDep, correlation_id: str | None = None, limit: Limit = 1000) -> list[AuditTrace]:
+        return store.list(AuditTrace, correlation_id, limit)
+
+    @app.post("/incidents/{incident_id}/triage", status_code=201)
+    def start_triage(
+        incident_id: str, request: Request, store: StoreDep, x_trace_id: TraceHeader = None
+    ) -> TriageState:
+        found = find_incident(store, incident_id)
+        # Only these three fields reach the agent. The runner refuses repeats (409).
+        target = TriageTarget(
+            incident_id=found.id, correlation_id=found.correlation_id, service=found.service
+        )
+        return request.app.state.runners[profile_of(store, found)].run(target, x_trace_id)
+
+    @app.get("/triage")
+    def triage_runs(store: StoreDep, correlation_id: str | None = None, limit: Limit = 1000) -> list[TriageState]:
+        return store.list(TriageState, correlation_id, limit)
+
+    @app.get("/triage/{run_id}")
+    def triage_run(run_id: str, request: Request) -> TriageState:
+        return request.app.state.runner.get(run_id)
+
+    @app.post("/triage/{run_id}/decision")
+    def decide(run_id: str, decision: ApprovalDecision, request: Request) -> TriageState:
+        return request.app.state.runner.decide(run_id, decision)
+
+    @app.post("/triage/{run_id}/resume")
+    def resume(run_id: str, request: Request) -> TriageState:
+        return request.app.state.runner.resume(run_id)
+
+    @app.get("/evaluation")
+    def evaluation(seeds: Annotated[int, Query(ge=1, le=20)] = 5):
+        return scorecard(seeds)
+
+    @app.get("/guardrails")
+    def guardrail_status(store: StoreDep):
+        return guardrails(store, settings)
+
+    # Last, so that it only catches paths no route claimed.
+    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    return app

@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+/* Warm paper and cobalt, like a printed chart: ink on alabaster.
+   Cobalt = normal telemetry and active, burnt amber = breach, violet = a person's decision. */
+@theme {
+  --color-canvas: #f3eee4;
+  --color-side: #eae3d5;
+  --color-panel: #fdfbf6;
+  --color-raised: #eee9de;
+  --color-line: rgb(40 34 24 / 0.18);
+  --color-ink: #201d18;
+  --color-dim: #46423a;
+  --color-faint: #5d584e;
+  --color-live: #1e47b8;
+  --color-warn: #9d4300;
+  --color-good: #16603a;
+  --color-bad: #a5102f;
+  --color-hold: #5b2aa6;
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* One variable font, two voices: wide for titles, condensed for figures. */
+@utility display {
+  font-stretch: 118%;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+@utility figure-num {
+  font-stretch: 78%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* The one raised surface: a hairline lit along the top edge. */
+@utility panel {
+  border: 1px solid var(--color-line);
+  border-top-color: rgb(255 255 255 / 0.8);
+  border-radius: 20px;
+  background: var(--color-panel);
+}
+
+/* The signature: the threshold line. Nothing crosses it without a person. */
+@utility threshold-rule {
+  border-top: 1px dashed rgb(157 67 0 / 0.55);
+}
+
+@layer base {
+  html { color-scheme: light; }
+  body {
+    min-height: 100vh;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible { outline: 2px solid var(--color-live); outline-offset: 2px; }
+  ::selection { background: var(--color-live); color: var(--color-canvas); }
+  * { scrollbar-width: thin; scrollbar-color: rgb(40 34 24 / 0.3) transparent; }
+}
+
+@layer components {
+  .field {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--color-line);
+    background: var(--color-canvas);
+    padding: 8px 12px;
+    font-size: 14px;
+    transition: border-color 160ms;
+  }
+  .field::placeholder { color: var(--color-faint); }
+  .field:hover { border-color: rgb(40 34 24 / 0.4); }
+  .field:focus { outline: 2px solid var(--color-live); outline-offset: 0; }
+
+  .scrub { appearance: none; background: transparent; width: 100%; height: 24px; cursor: pointer; }
+  .scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--color-raised); }
+  .scrub::-webkit-slider-thumb {
+    appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 999px;
+    background: var(--color-ink); border: 3px solid var(--color-panel);
+  }
+  .scrub::-moz-range-track { height: 4px; border-radius: 4px; background: var(--color-raised); }
+  .scrub::-moz-range-thumb { width: 10px; height: 10px; border-radius: 999px; background: var(--color-ink); border: 3px solid var(--color-panel); }
+
+  dialog.sheet {
+    margin: auto;
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    padding: 0;
+    color: var(--color-ink);
+  }
+  dialog.sheet-wide { width: min(560px, calc(100vw - 32px)); }
+  dialog.sheet::backdrop { background: rgb(40 34 24 / 0.45); }
+}
+
+/* One entrance, staggered by --i. */
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 400ms var(--ease-out-quint) both;
+    animation-delay: calc(var(--i, 0) * 50ms);
+  }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+}

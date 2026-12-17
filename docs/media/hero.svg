@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" role="img" aria-label="SentinelOps: an anomaly score crosses its threshold, then waits for a person to approve">
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .trace { stroke-dasharray: 100; animation: draw 6s ease-out infinite; }
+    .late { stroke-dasharray: 100; animation: draw-late 6s ease-out infinite; }
+    .gate { animation: show 6s ease-out infinite; }
+    @keyframes draw { 0% { stroke-dashoffset: 100; } 30%, 100% { stroke-dashoffset: 0; } }
+    @keyframes draw-late { 0%, 30% { stroke-dashoffset: 100; } 55%, 100% { stroke-dashoffset: 0; } }
+    @keyframes show { 0%, 55% { opacity: 0; } 65%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .trace, .late, .gate { animation: none; } }
+  </style>
+  <rect width="1200" height="320" rx="20" fill="#f3eee4"/>
+  <text x="56" y="132" font-size="64" font-weight="700" fill="#201d18">SentinelOps</text>
+  <text x="58" y="176" font-size="22" fill="#46423a">Finds the fault. Proposes the fix.</text>
+  <text x="58" y="208" font-size="22" fill="#46423a">Waits for you to approve it.</text>
+  <text x="58" y="262" font-size="15" fill="#5d584e">Incident triage and root cause, offline, on simulated telemetry</text>
+
+  <rect x="560" y="40" width="584" height="240" rx="16" fill="#fdfbf6" stroke="#282218" stroke-opacity="0.2"/>
+  <rect x="900" y="56" width="228" height="208" fill="#9d4300" opacity="0.09"/>
+  <line x1="576" y1="196" x2="1128" y2="196" stroke="#9d4300" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="580" y="188" font-size="13" fill="#9d4300">threshold</text>
+  <polyline class="trace" pathLength="100" fill="none" stroke="#1e47b8" stroke-width="3" stroke-linejoin="round"
+    points="576,232 604,226 632,236 660,224 688,233 716,228 744,238 772,225 800,231 828,222 856,234 884,226 900,228"/>
+  <polyline class="late" pathLength="100" fill="none" stroke="#9d4300" stroke-width="3" stroke-linejoin="round"
+    points="900,228 918,150 940,112 968,92 1000,83 1040,78 1084,74 1128,72"/>
+  <g class="gate">
+    <rect x="596" y="64" width="232" height="72" rx="12" fill="#5b2aa6"/>
+    <text x="616" y="94" font-size="17" font-weight="700" fill="#fdfbf6">Awaiting approval</text>
+    <text x="616" y="118" font-size="13" fill="#eee9de">nothing runs until you decide</text>
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-label="Simulator writes telemetry; FastAPI serves the React console; TriageRunner reads through detectors and runbook retrieval and stops at a human approval gate; only an approved plan reaches the simulated write tools; every step goes to an append-only audit log">
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #201d18; }
+    .t { font-size: 17px; font-weight: 700; } .s { font-size: 13px; fill: #5d584e; }
+    .box { fill: #fdfbf6; stroke: #28221844; } .line { stroke: #6b665c; stroke-width: 2; fill: none; marker-end: url(#a); }
+    .l { font-size: 12px; fill: #46423a; }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b665c"/></marker></defs>
+  <rect width="1200" height="560" rx="20" fill="#f3eee4"/>
+
+  <rect class="box" x="40" y="40" width="250" height="88" rx="12"/>
+  <text class="t" x="60" y="76">React console</text><text class="s" x="60" y="100">frontend/ · Vite · :5173</text>
+  <rect class="box" x="475" y="40" width="250" height="88" rx="12"/>
+  <text class="t" x="495" y="76">FastAPI</text><text class="s" x="495" y="100">localhost only · :8000</text>
+  <rect class="box" x="910" y="40" width="250" height="88" rx="12"/>
+  <text class="t" x="930" y="76">Simulator</text><text class="s" x="930" y="100">seeded metrics and logs</text>
+  <path class="line" d="M290 84H473"/><text class="l" x="330" y="72">/api proxy</text>
+  <path class="line" d="M910 84H727"/><text class="l" x="780" y="72">on simulate</text>
+
+  <rect class="box" x="40" y="220" width="250" height="100" rx="12" />
+  <text class="t" x="60" y="256">Detectors and retrieval</text><text class="s" x="60" y="280">Isolation Forest + EWMA</text><text class="s" x="60" y="300">TF-IDF runbook search</text>
+  <rect x="475" y="220" width="250" height="100" rx="12" fill="#1e47b8"/>
+  <text class="t" x="495" y="256" style="fill:#fdfbf6">TriageRunner</text><text class="s" x="495" y="280" style="fill:#eee9de">bounded read-only tools</text><text class="s" x="495" y="300" style="fill:#eee9de">never sees the labels</text>
+  <rect class="box" x="910" y="220" width="250" height="100" rx="12"/>
+  <text class="t" x="930" y="256">SQLite store</text><text class="s" x="930" y="280">telemetry, incidents, runs</text><text class="s" x="930" y="300">behind a Store protocol</text>
+  <path class="line" d="M600 128V218"/><text class="l" x="612" y="178">run triage</text>
+  <path class="line" d="M475 270H292"/><text class="l" x="360" y="258">reads</text>
+  <path class="line" d="M725 270H908"/><text class="l" x="785" y="258">telemetry</text>
+
+  <rect x="475" y="380" width="250" height="100" rx="12" fill="#5b2aa6"/>
+  <text class="t" x="495" y="416" style="fill:#fdfbf6">Human approval gate</text><text class="s" x="495" y="440" style="fill:#eee9de">named person, exact plan hash</text><text class="s" x="495" y="460" style="fill:#eee9de">no tool can approve</text>
+  <rect class="box" x="910" y="380" width="250" height="100" rx="12"/>
+  <text class="t" x="930" y="416">Write tools (simulated)</text><text class="s" x="930" y="440">at most one remediation</text><text class="s" x="930" y="460">per incident</text>
+  <rect class="box" x="40" y="380" width="250" height="100" rx="12"/>
+  <text class="t" x="60" y="416">Append-only audit log</text><text class="s" x="60" y="440">SQLite triggers block</text><text class="s" x="60" y="460">update and delete</text>
+  <path class="line" d="M600 320V378"/><text class="l" x="612" y="354">proposes a plan, stops</text>
+  <path class="line" d="M725 430H908"/><text class="l" x="775" y="418">approved only</text>
+  <path class="line" d="M475 430H292"/><text class="l" x="340" y="418">every step</text>
+  <path class="line" d="M1035 480V520H165V482"/><text class="l" x="560" y="540">every write</text>
+</svg>

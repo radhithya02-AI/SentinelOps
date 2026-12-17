@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SentinelOps Console</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect class="tile" width="24" height="24" rx="6"/>
+        <path class="at" d="M13.5 4v16"/>
+        <path class="trace" d="M4 16h5l2-1 3-7h6"/>
+      </svg>
+      SentinelOps
+    </h1>
+    <nav>
+      <button type="button" id="tab-console" aria-pressed="true">Console</button>
+      <button type="button" id="tab-score" aria-pressed="false">Scorecard</button>
+    </nav>
+    <p id="message" role="status" aria-live="polite"></p>
+  </header>
+
+  <main id="console">
+    <aside>
+      <section class="queue" aria-label="Incident queue">
+        <h2>Queue <span id="waiting" class="muted"></span></h2>
+        <ul id="incidents"></ul>
+      </section>
+      <section aria-label="Simulate an incident">
+        <h2>Simulate</h2>
+        <form id="simulate">
+          <label>Scenario <select id="scenario"></select></label>
+          <label>Telemetry <select id="profile"></select></label>
+          <label>Seed <input id="seed" type="number" value="42" required></label>
+          <button>Simulate incident</button>
+        </form>
+      </section>
+    </aside>
+
+    <div id="empty">
+      <h2>Start an incident</h2>
+      <p class="lede">Pick a fault to inject. Everything runs on this machine and every remediation is simulated</p>
+      <div id="presets"></div>
+      <ol class="flow">
+        <li><b>Detect</b> Two detectors score the telemetry against a healthy baseline</li>
+        <li><b>Triage</b> The agent reads the evidence and matches runbooks. It cannot change anything</li>
+        <li><b>Decide</b> You approve the plan by its hash, or reject it</li>
+      </ol>
+      <h3>Safety checks on this server</h3>
+      <div id="empty-guards"></div>
+    </div>
+
+    <div id="detail" hidden>
+      <div class="identity">
+        <h2 id="title"></h2>
+        <p id="subtitle"></p>
+      </div>
+
+      <section class="decision" aria-label="Decision">
+        <div class="decision-head">
+          <h2>Decision</h2>
+          <button type="button" id="triage" class="primary">Run triage</button>
+        </div>
+        <div id="run"></div>
+        <form id="gate" hidden>
+          <p class="muted">Approving plan</p>
+          <span id="gate-hash" class="hash"></span>
+          <div class="who">
+          <label>Approver <input id="approver" required maxlength="80" autocomplete="name"></label>
+          <label>Comment <input id="comment" maxlength="500"></label>
+          </div>
+          <div class="actions">
+            <button type="button" id="approve" class="primary">Approve and execute</button>
+            <button type="button" id="reject">Reject</button>
+          </div>
+        </form>
+        <button type="button" id="resume" class="primary" hidden>Execute approved plan</button>
+        <button type="button" id="reveal" hidden>Reveal simulator answer</button>
+        <div id="answer"></div>
+        <div id="trace"></div>
+      </section>
+
+      <section class="evidence" aria-label="Telemetry">
+        <h2>Telemetry</h2>
+        <dl id="stats"></dl>
+        <div class="replay">
+          <button type="button" id="play">Replay</button>
+          <input id="scrub" type="range" min="1" max="1" value="1" aria-label="Replay position">
+          <output id="clock"></output>
+        </div>
+        <div id="strips" tabindex="0" aria-label="Telemetry strips. Left and right arrows move the cursor">
+          <div id="score-chart"></div>
+          <div id="charts"></div>
+          <div id="axis"></div>
+        </div>
+        <p id="windows" class="muted"></p>
+        <details><summary>Metric data table</summary><div id="metric-table" class="scroll"></div></details>
+      </section>
+
+      <section class="logpanel" aria-label="Logs">
+        <div class="log-head">
+          <h2>Logs</h2>
+          <label><input type="checkbox" id="problems"> Warnings and errors only</label>
+        </div>
+        <div id="logs" class="scroll mono" tabindex="0" aria-label="Log stream"></div>
+      </section>
+
+      <section class="ledger">
+        <h2>Audit trail <span class="muted">append-only</span></h2>
+        <div id="audit" class="scroll" tabindex="0" aria-label="Audit trail"></div>
+      </section>
+    </div>
+  </main>
+
+  <main id="score" hidden>
+    <section>
+      <h2>Safety guardrails</h2>
+      <div id="guards"></div>
+    </section>
+    <section>
+      <h2>Offline evaluation</h2>
+      <form id="evaluate">
+        <label>Seeds per scenario <input id="seeds" type="number" min="1" max="20" value="5"></label>
+        <button class="primary">Run evaluation</button>
+        <span class="muted">About 20 seconds for 5 seeds</span>
+      </form>
+      <div id="results"><p class="muted">Scores detection, runbook retrieval and triage on seeded runs, clean and noisy</p></div>
+    </section>
+  </main>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
