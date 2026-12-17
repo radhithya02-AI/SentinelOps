@@ -51,6 +51,17 @@ describe("API errors", () => {
     await expect(api.health()).rejects.toThrow("approver: too short");
   });
 
+  it("calls the hosted backend when the build names one, and rejects a page that is not the API", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "https://api.example.com/");
+    const fetched = vi.fn(async () => new Response("[]"));
+    vi.stubGlobal("fetch", fetched);
+    await api.incidents();
+    expect(fetched).toHaveBeenCalledWith("https://api.example.com/incidents?limit=10000", undefined);
+    vi.unstubAllEnvs();
+    vi.stubGlobal("fetch", async () => new Response("<!doctype html>"));
+    await expect(api.incidents()).rejects.toThrow("VITE_API_BASE_URL");
+  });
+
   it("retries a read once, never a write", async () => {
     const down = vi.fn(async () => Promise.reject(new TypeError("refused")));
     vi.stubGlobal("fetch", down);

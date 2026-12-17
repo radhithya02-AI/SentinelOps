@@ -13,3 +13,6 @@ class Settings(BaseSettings):
     llm_model: str = "claude-opus-5-5"
     db_path: str = "data/sentinelops.db"
     seed: int = 42
+    # Comma-separated. Only for hosting a public demo; the defaults stay local.
+    allowed_hosts: str = ""  # Host names accepted besides localhost
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

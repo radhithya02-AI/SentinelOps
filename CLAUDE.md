@@ -63,7 +63,8 @@ approval), Phase 4 (operator console), Phase 5 (hardening, CI). Actions are simu
 - The v1 console in `sentinelops/web/` is locked.
 - Approval gate buttons stay `type="button"`: Enter in a text field must never approve (tested).
 - Console: server text goes in as text nodes only (no `innerHTML`); the CSP forbids inline script
-  and style attributes. Only localhost Host names are accepted.
+  and style attributes. Only localhost Host names are accepted unless
+  `SENTINEL_ALLOWED_HOSTS` adds more.
 - `sentinelops/web/` has no browser test: `tests/test_console.py` drives the API and a real server,
   and checks that the script's ids and paths exist. `frontend/` is covered by Playwright.
 - Frontend tests use throwaway databases, never `data/sentinelops.db`.
@@ -74,4 +75,5 @@ approval), Phase 4 (operator console), Phase 5 (hardening, CI). Actions are simu
 - Audit traces are append-only (`append_audit`; SQLite triggers block update/delete).
 - Every state-changing endpoint writes an audit trace.
 - Callers depend on `Store`, not `SQLiteStore`.
-- No auth yet: bind to localhost only.
+- No auth yet: `python -m sentinelops` binds to localhost only. Public hosting is opt-in, for a
+  throwaway demo (`docs/deploy.md`, `render.yaml`): `SENTINEL_ALLOWED_HOSTS`, `SENTINEL_CORS_ORIGINS`.

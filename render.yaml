@@ -1,0 +1,14 @@
+# Render Blueprint for the public demo backend. No authentication: treat its data as public and disposable.
+services:
+  - type: web
+    name: sentinelops-api
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    # Render sets RENDER_EXTERNAL_HOSTNAME; it is the Host name the API must accept.
+    startCommand: SENTINEL_ALLOWED_HOSTS="${SENTINEL_ALLOWED_HOSTS:-$RENDER_EXTERNAL_HOSTNAME}" uvicorn sentinelops.api:create_app --factory --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: SENTINEL_REASONER
+        value: rules
+      - key: SENTINEL_CORS_ORIGINS
+        sync: false  # your Vercel URL, e.g. https://your-project.vercel.app

@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { Link } from "../../lib/connection.ts";
-import { api } from "../../lib/api.ts";
+import { api, hosted } from "../../lib/api.ts";
 import { errorText, profileName } from "../../lib/format.ts";
 import { usePoll } from "../../lib/usePoll.ts";
 import type { Anomalies, Incident, LogRecord, MetricSample } from "../../types/api.ts";
@@ -114,6 +114,14 @@ const COMMAND = "npm --prefix frontend run dev";
 
 function Offline() {
   const toast = useToast();
+  if (hosted()) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 py-4 lg:py-16" role="alert">
+        <h1 className="display text-4xl sm:text-5xl">Waking the demo backend</h1>
+        <p className="text-dim">A sleeping free server can take about a minute to start. This page reconnects on its own.</p>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto max-w-2xl space-y-4 py-4 lg:py-16" role="alert">
       <h1 className="display text-4xl sm:text-5xl">The backend is not answering</h1>

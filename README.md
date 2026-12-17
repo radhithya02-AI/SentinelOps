@@ -12,7 +12,7 @@
   <a href="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/frontend.yml"><img alt="Frontend" src="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/frontend.yml/badge.svg"></a>
   <img alt="Backend tests" src="https://img.shields.io/badge/pytest-85%20passing-1e47b8?labelColor=201d18">
-  <img alt="Frontend tests" src="https://img.shields.io/badge/frontend%20tests-14%20unit%20·%209%20integration%20·%209%20E2E-1e47b8?labelColor=201d18">
+  <img alt="Frontend tests" src="https://img.shields.io/badge/frontend%20tests-15%20unit%20·%209%20integration%20·%209%20E2E-1e47b8?labelColor=201d18">
   <img alt="Paid API keys" src="https://img.shields.io/badge/paid%20API%20keys-0-16603a?labelColor=201d18">
   <img alt="Stack" src="https://img.shields.io/badge/Python%20·%20FastAPI%20·%20React%20·%20TypeScript-5b2aa6?labelColor=201d18">
 </p>
@@ -76,7 +76,7 @@ skipped when reduced motion is on.
 | Gate | Result |
 | --- | --- |
 | Backend (`pytest`) | 85 passing |
-| Frontend unit (Vitest, jsdom) | 14 passing |
+| Frontend unit (Vitest, jsdom) | 15 passing |
 | Frontend integration (real backend through the Vite proxy) | 9 passing |
 | End-to-end (Playwright: first visit to scorecard, three widths, backend loss) | 9 passing |
 | Type check and production build | clean |
@@ -123,6 +123,16 @@ Settings are optional `SENTINEL_*` variables; see [.env.example](.env.example). 
 is `rules`: offline and deterministic. `claude` is opt-in, billed, sends log lines to the API, and
 needs `pip install -e ".[llm]"` plus your own credentials.
 
+## Public demo
+
+The console can be hosted on Vercel and the API on a Python host such as Render. The steps, the
+settings and what a public demo exposes are in [docs/deploy.md](docs/deploy.md).
+
+1. Deploy the backend from [render.yaml](render.yaml) and copy its public URL.
+2. Create a Vercel project with Root Directory `frontend`, set `VITE_API_BASE_URL` to that URL and
+   deploy. Redeploy after any change to the variable.
+3. Set `SENTINEL_CORS_ORIGINS` on the backend to the Vercel URL, then run the smoke check.
+
 ## Tests
 
 ```powershell
@@ -158,8 +168,8 @@ use the installed Edge; elsewhere run `npx playwright install chromium` in `fron
 
 ## Before relying on it
 
-- **No authentication.** The server listens on localhost only, and approver names are whatever the
-  operator types.
+- **No authentication.** Run locally, the server listens on localhost only. Hosted as a demo, anyone
+  with the link can act. Approver names are whatever the operator types.
 - **Detectors need a matching healthy baseline.** Noisy telemetry judged against a clean baseline
   gets a remediation plan for healthy runs; the Scorecard shows how often.
 - **Nothing is real.** Actions touch no infrastructure.

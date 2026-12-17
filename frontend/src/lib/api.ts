@@ -23,6 +23,10 @@ function detailOf(body: unknown, fallback: string): string {
 
 const RETRY_MS = 600;
 
+/** True when the build points at a hosted backend: the public demo. */
+export const hosted = () => Boolean(import.meta.env.VITE_API_BASE_URL);
+const base = () => import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "") || "/api";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Reads are safe to repeat, so a blip (a server restarting, a dropped socket) is retried once.
   // Writes are never repeated.
@@ -32,12 +36,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (attempt > 1) await new Promise((done) => setTimeout(done, RETRY_MS));
     // A health check that hangs counts as a miss; long reads such as the evaluation have no limit.
     const signal = path === "/health" ? AbortSignal.timeout(8000) : undefined;
-    response = await fetch(`/api${path}`, signal ? { ...init, signal } : init).catch(() => null);
+    response = await fetch(`${base()}${path}`, signal ? { ...init, signal } : init).catch(() => null);
     if (response && ![502, 503, 504].includes(response.status)) break;
   }
-  if (!response) throw new ApiError(0, "Cannot reach the app server. Is `npm run dev` still running?");
+  if (!response) {
+    throw new ApiError(0, hosted()
+      ? "Cannot reach the demo backend. It may still be waking up."
+      : "Cannot reach the app server. Is `npm run dev` still running?");
+  }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, detailOf(body, response.statusText));
+  // A static host answers an unknown path with index.html, which is not the API.
+  if (body === null) throw new ApiError(response.status, "No API at this address. Check VITE_API_BASE_URL.");
   return body as T;
 }
 

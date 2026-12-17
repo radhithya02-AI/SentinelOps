@@ -1,5 +1,6 @@
 import { ArrowRight, X } from "lucide-react";
 import { useState } from "react";
+import { hosted } from "../lib/api.ts";
 import { Modal } from "./Modal.tsx";
 import { Button, ICON } from "./ui.tsx";
 
@@ -34,7 +35,9 @@ export function Welcome({ onAccept, onClose }: { onAccept: () => void; onClose?:
         </ol>
         <p className="rounded-[12px] bg-raised p-3 text-sm">
           Actions are simulated and touch no real infrastructure. There is no sign-in, so approver names are
-          self-reported and the app is meant to run on your own machine only.
+          self-reported{hosted()
+            ? ". This is a shared public demo: other visitors can see the names and comments you type, so enter nothing private."
+            : " and the app is meant to run on your own machine only."}
         </p>
         {onClose ? (
           <Button tone="primary" className="w-full" onClick={onAccept}>Take the tour<ArrowRight {...ICON} /></Button>

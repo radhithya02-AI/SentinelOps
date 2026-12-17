@@ -1,4 +1,4 @@
-"""HTTP API. No auth: bind to localhost only. Approver names are self-reported."""
+"""HTTP API. No auth: localhost unless you host a throwaway demo. Approver names are self-reported."""
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -63,6 +64,10 @@ def build_runner(store: Store, settings: Settings, profile: Profile = "clean") -
     reasoner = ClaudeReasoner(settings.llm_model) if settings.reasoner == "claude" else None
     detector = Ensemble().fit(training_runs(profile))
     return TriageRunner(store, detector, library, mitigate, reasoner)
+
+
+def listed(value: str) -> list[str]:
+    return [item.strip().rstrip("/") for item in value.split(",") if item.strip()]
 
 
 def find_incident(store: Store, incident_id: str) -> Incident:
@@ -134,7 +139,8 @@ def guardrails(store: Store, settings: Settings) -> list[dict]:
         {"name": "Blip filter", "status": "info",
          "detail": f"anomalies under {MIN_SUSTAINED.seconds + 15} s escalate"},
         {"name": "Authentication", "status": "warn",
-         "detail": "none: approver names are self-reported, keep on localhost"},
+         "detail": "none: approver names are self-reported, "
+         + ("anyone with the link can act" if settings.allowed_hosts else "keep on localhost")},
     ]
 
 
@@ -154,7 +160,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="SentinelOps", version="0.1.0", lifespan=lifespan)
     # Without auth, refusing other Host names is what stops DNS rebinding.
     app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
+        TrustedHostMiddleware,
+        allowed_hosts=["localhost", "127.0.0.1", "testserver", *listed(settings.allowed_hosts)],
     )
 
     @app.middleware("http")
@@ -165,6 +172,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "default-src 'self'; frame-ancestors 'none'"
             )
         return response
+
+    # Added last, so it wraps the others and their refusals stay readable to the console.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=listed(settings.cors_origins),
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-Trace-Id"],
+    )
 
     for error, code in ((NotFound, 404), (Conflict, 409), (PermissionDenied, 403)):
         app.add_exception_handler(
