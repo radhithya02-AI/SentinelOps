@@ -80,7 +80,7 @@ skipped when reduced motion is on.
 | Frontend integration (real backend through the Vite proxy) | 9 passing |
 | End-to-end (Playwright: first visit to scorecard, three widths, backend loss) | 9 passing |
 | Type check and production build | clean |
-| CI | [`ci.yml`](.github/workflows/ci.yml): backend on Ubuntu and Windows, Python 3.11 and 3.13. [`frontend.yml`](.github/workflows/frontend.yml): build and all frontend tests on Ubuntu |
+| CI | [`ci.yml`](.github/workflows/ci.yml): backend on Ubuntu and Windows, Python 3.11 and 3.13. [`frontend.yml`](.github/workflows/frontend.yml): build and all frontend tests on Ubuntu 24.04 |
 
 Detector results on report seeds 100:120 (60 fault runs per profile, ensemble):
 
