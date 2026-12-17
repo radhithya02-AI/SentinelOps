@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   frontend:
-    # Pinned: Playwright 1.55 cannot install its browser on newer images.
+    # Pinned: installing the browser failed on ubuntu-latest and works here.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
