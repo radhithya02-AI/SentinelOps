@@ -9,6 +9,11 @@
 </p>
 
 <p align="center">
+  <a href="https://sentinelops-plum.vercel.app"><b>▶ Live demo: sentinelops-plum.vercel.app</b></a><br>
+  <sub>Public and shared, with no login: enter nothing private. The free server sleeps when idle, so the first visit can take about a minute, and data resets.</sub>
+</p>
+
+<p align="center">
   <a href="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/frontend.yml"><img alt="Frontend" src="https://github.com/radhithya02-AI/SentinelOps/actions/workflows/frontend.yml/badge.svg"></a>
   <img alt="Backend tests" src="https://img.shields.io/badge/pytest-85%20passing-1e47b8?labelColor=201d18">
