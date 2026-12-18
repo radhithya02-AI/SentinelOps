@@ -1,4 +1,4 @@
-# Render Blueprint for the public demo backend. No authentication: treat its data as public and disposable.
+# Render Blueprint for the public demo backend. Sign-in is on because SENTINEL_ALLOWED_HOSTS is set; treat data as a disposable demo.
 services:
   - type: web
     name: sentinelops-api
@@ -10,5 +10,7 @@ services:
     envVars:
       - key: SENTINEL_REASONER
         value: rules
+      - key: SENTINEL_REQUIRE_LOGIN
+        value: "true"  # explicit, so a hosted server can never fall back to one shared workspace
       - key: SENTINEL_CORS_ORIGINS
         sync: false  # your Vercel URL, e.g. https://your-project.vercel.app

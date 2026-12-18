@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://sentinelops-plum.vercel.app"><b>▶ Live demo: sentinelops-plum.vercel.app</b></a><br>
-  <sub>Public and shared, with no login: enter nothing private. The free server sleeps when idle, so the first visit can take about a minute, and data resets.</sub>
+  <sub>Sign up with any username and password, and enter nothing private. The free server sleeps when idle, so the first visit can take about a minute, and data resets.</sub>
 </p>
 
 <p align="center">
@@ -173,8 +173,11 @@ use the installed Edge; elsewhere run `npx playwright install chromium` in `fron
 
 ## Before relying on it
 
-- **No authentication.** Run locally, the server listens on localhost only. Hosted as a demo, anyone
-  with the link can act. Approver names are whatever the operator types.
+- **Accounts only when hosted.** Run locally, the server listens on localhost only and has no login.
+  Hosted, visitors sign up and each account gets its own database: incidents, runs and audit trail are
+  never shared. Passwords are scrypt-hashed, sessions are opaque bearer tokens that sign-out revokes.
+  There is no rate limiting or recovery, so treat it as a demo. Approver names are whatever the
+  operator types. Deleting an incident removes its data but keeps its audit trail.
 - **Detectors need a matching healthy baseline.** Noisy telemetry judged against a clean baseline
   gets a remediation plan for healthy runs; the Scorecard shows how often.
 - **Nothing is real.** Actions touch no infrastructure.

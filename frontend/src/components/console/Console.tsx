@@ -1,13 +1,13 @@
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import type { Link } from "../../lib/connection.ts";
 import { api, hosted } from "../../lib/api.ts";
-import { errorText, profileName } from "../../lib/format.ts";
+import { errorText, OPEN_RUNS, profileName } from "../../lib/format.ts";
 import { usePoll } from "../../lib/usePoll.ts";
 import type { Anomalies, Incident, LogRecord, MetricSample } from "../../types/api.ts";
 import { Button, ICON, SeverityBadge, useToast } from "../ui.tsx";
 import { Decision } from "./Decision.tsx";
-import { Launcher } from "./Rail.tsx";
+import { ConfirmDelete, Launcher } from "./Rail.tsx";
 import { Telemetry } from "./Telemetry.tsx";
 
 export interface TelemetryData {
@@ -17,16 +17,20 @@ export interface TelemetryData {
   anomalies: Anomalies;
 }
 
-export function Console({ incidents, loaded, link, selected, onClose, onCreated, refreshQueue }: {
+export function Console({ incidents, loaded, link, selected, onClose, onCreated, onDelete, refreshQueue }: {
   incidents: Incident[];
   loaded: boolean;
   link: Link;
   selected: string | null;
   onClose: () => void;
-  onCreated: (id: string) => Promise<void>;
+  onCreated: (id: string, fresh: boolean) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
   refreshQueue: () => Promise<void>;
 }) {
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
+  // Holds an incident id, so a prompt left open never carries over to the next incident.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [retry, setRetry] = useState({ attempt: 0, reason: "" });
   const incident = incidents.find((i) => i.id === selected) ?? null;
   const cid = incident?.correlation_id ?? null;
@@ -91,8 +95,21 @@ export function Console({ incidents, loaded, link, selected, onClose, onCreated,
             {ready && <span>{profileName(ready.anomalies.profile)} telemetry</span>}
             <span className="font-mono text-xs text-faint">{incident.id}</span>
           </p>
-          <Button label="Close incident" className="w-10 shrink-0 !px-0" onClick={onClose}><X {...ICON} /></Button>
+          <div className="flex shrink-0 gap-2">
+            <Button label="Delete incident" className="w-10 !px-0" disabled={Boolean(run && OPEN_RUNS.includes(run.status))}
+              onClick={() => setConfirming(incident.id)}><Trash2 {...ICON} /></Button>
+            <Button label="Close incident" className="w-10 !px-0" onClick={onClose}><X {...ICON} /></Button>
           </div>
+          </div>
+          {confirming === incident.id && (
+            <ConfirmDelete service={incident.service} busy={deleting} className="max-w-sm" onCancel={() => setConfirming(null)}
+              onConfirm={async () => {
+                setDeleting(true);
+                await onDelete(incident.id);
+                setDeleting(false);
+                setConfirming(null);
+              }} />
+          )}
           <h1 className="display text-3xl text-balance sm:text-[40px] sm:leading-[1.1]">{incident.title}</h1>
         </header>
         {ready ? (
@@ -112,7 +129,7 @@ export function Console({ incidents, loaded, link, selected, onClose, onCreated,
 
 const COMMAND = "npm --prefix frontend run dev";
 
-function Offline() {
+export function Offline() {
   const toast = useToast();
   if (hosted()) {
     return (

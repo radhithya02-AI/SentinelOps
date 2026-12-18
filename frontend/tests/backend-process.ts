@@ -8,12 +8,12 @@ export const ROOT = resolve(import.meta.dirname, "../..");
 export const PYTHON = resolve(ROOT, process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
 
 /** A throwaway backend on a fresh database, so tests never touch data/sentinelops.db. */
-export async function startBackend(port: number) {
+export async function startBackend(port: number, env: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sentinel-test-"));
   const child = spawn(PYTHON, ["-m", "sentinelops", "--port", String(port)], {
     cwd: ROOT,
     stdio: "ignore",
-    env: { ...process.env, SENTINEL_DB_PATH: join(dir, "test.db"), SENTINEL_REASONER: "rules" },
+    env: { ...process.env, SENTINEL_DB_PATH: join(dir, "test.db"), SENTINEL_REASONER: "rules", ...env },
   });
   const url = `http://127.0.0.1:${port}`;
   const stop = async () => {

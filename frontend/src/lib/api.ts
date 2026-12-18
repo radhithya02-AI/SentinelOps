@@ -1,7 +1,8 @@
 import type {
   Anomalies, AuditTrace, Evaluation, Guardrail, Incident, LogRecord, MetricSample, Profile,
-  Reveal, Scenarios, TriageRun,
+  Reveal, Scenarios, Session, Signed, TriageRun,
 } from "../types/api";
+import { getToken, unauthorized } from "./session.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -30,7 +31,13 @@ const base = () => import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "") || "/a
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Reads are safe to repeat, so a blip (a server restarting, a dropped socket) is retried once.
   // Writes are never repeated.
-  const attempts = init?.method === "POST" ? 1 : 2;
+  const attempts = init?.method && init.method !== "GET" ? 1 : 2;
+  const token = getToken();
+  if (token) {
+    const headers = new Headers(init?.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    init = { ...init, headers };
+  }
   let response: Response | null = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1) await new Promise((done) => setTimeout(done, RETRY_MS));
@@ -44,7 +51,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ? "Cannot reach the demo backend. It may still be waking up."
       : "Cannot reach the app server. Is `npm run dev` still running?");
   }
+  if (response.status === 204) return undefined as T;
   const body: unknown = await response.json().catch(() => null);
+  // A token the server no longer knows (it restarted, or the session ended): back to sign-in.
+  if (response.status === 401 && token && !path.startsWith("/auth/")) unauthorized();
   if (!response.ok) throw new ApiError(response.status, detailOf(body, response.statusText));
   // A static host answers an unknown path with index.html, which is not the API.
   if (body === null) throw new ApiError(response.status, "No API at this address. Check VITE_API_BASE_URL.");
@@ -62,6 +72,11 @@ const ALL = "limit=10000"; // the default of 1000 would cut telemetry and audit 
 
 export const api = {
   health: () => request<{ status: string; mode: string }>("/health"),
+  session: () => request<Session>("/auth/session"),
+  signUp: (username: string, password: string) => post<Signed>("/auth/signup", { username, password }),
+  signIn: (username: string, password: string) => post<Signed>("/auth/signin", { username, password }),
+  signOut: () => post<undefined>("/auth/signout"),
+  deleteIncident: (id: string) => request<undefined>(`/incidents/${id}`, { method: "DELETE" }),
   scenarios: () => request<Scenarios>("/scenarios"),
   incidents: () => request<Incident[]>(`/incidents?${ALL}`),
   incident: (id: string) => request<Incident>(`/incidents/${id}`),

@@ -1,6 +1,5 @@
 import { ArrowRight, X } from "lucide-react";
 import { useState } from "react";
-import { hosted } from "../lib/api.ts";
 import { Modal } from "./Modal.tsx";
 import { Button, ICON } from "./ui.tsx";
 
@@ -11,8 +10,8 @@ const LOOP = [
   ["Record", "Each step goes into an append-only audit log."],
 ];
 
-/** `onClose` is given only to someone reviewing it again; a first visit has to accept. */
-export function Welcome({ onAccept, onClose }: { onAccept: () => void; onClose?: () => void }) {
+/** `onClose` is given only to someone reviewing it again; a first visit has to accept. `accounts`: signed in to a server with accounts. */
+export function Welcome({ onAccept, onClose, accounts = false }: { onAccept: () => void; onClose?: () => void; accounts?: boolean }) {
   const [ticked, setTicked] = useState(false);
   return (
     <Modal label="About SentinelOps" onClose={onClose} className="sheet-wide">
@@ -34,10 +33,10 @@ export function Welcome({ onAccept, onClose }: { onAccept: () => void; onClose?:
           ))}
         </ol>
         <p className="rounded-[12px] bg-raised p-3 text-sm">
-          Actions are simulated and touch no real infrastructure. There is no sign-in, so approver names are
-          self-reported{hosted()
-            ? ". This is a shared public demo: other visitors can see the names and comments you type, so enter nothing private."
-            : " and the app is meant to run on your own machine only."}
+          Actions are simulated and touch no real infrastructure.{" "}
+          {accounts
+            ? "Your account keeps its incidents, runs and audit trail apart from other visitors. Approver names are still self-reported, and a free demo server can reset, so keep nothing you need."
+            : "There is no sign-in, so approver names are self-reported and the app is meant to run on your own machine only."}
         </p>
         {onClose ? (
           <Button tone="primary" className="w-full" onClick={onAccept}>Take the tour<ArrowRight {...ICON} /></Button>

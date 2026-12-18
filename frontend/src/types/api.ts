@@ -20,6 +20,16 @@ export type RunStatus =
   | "no_anomaly"
   | "failed";
 
+export interface Session {
+  required: boolean;
+  username: string | null;
+}
+
+export interface Signed {
+  token: string;
+  username: string;
+}
+
 export interface Scenarios {
   scenarios: { id: string; service: string }[];
   profiles: Profile[];

@@ -96,7 +96,7 @@ test("first visit: gate, tour, simulate, triage, approve, reject, scorecard", as
     await expect(page.getByRole("heading", { name: /Break a service/ })).toBeVisible();
     await page.waitForTimeout(3500); // a queue poll must not reopen it
     await expect(page.getByRole("heading", { name: /Break a service/ })).toBeVisible();
-    await page.getByRole("list", { name: "Incident queue" }).getByRole("button", { name: /inventory-worker/ }).click();
+    await page.getByRole("list", { name: "Incident queue" }).getByRole("button", { name: /^inventory-worker/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: /Memory leak/ })).toBeVisible();
   });
 

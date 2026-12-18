@@ -14,7 +14,8 @@ const TONES = {
   ghost: "border border-line bg-raised text-ink hover:border-ink/40",
 };
 
-export function Button({ tone = "ghost", busy = false, disabled, onClick, children, className = "", label }: {
+/** `submit` is only for a form's own button. Everything else, the approval buttons included, stays type="button". */
+export function Button({ tone = "ghost", busy = false, disabled, onClick, children, className = "", label, submit = false }: {
   tone?: keyof typeof TONES;
   busy?: boolean;
   disabled?: boolean;
@@ -22,10 +23,11 @@ export function Button({ tone = "ghost", busy = false, disabled, onClick, childr
   children: ReactNode;
   className?: string;
   label?: string;
+  submit?: boolean;
 }) {
   return (
     <button
-      type="button"
+      type={submit ? "submit" : "button"}
       aria-label={label}
       aria-busy={busy}
       disabled={disabled || busy}

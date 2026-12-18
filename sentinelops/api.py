@@ -1,13 +1,15 @@
-"""HTTP API. No auth: localhost unless you host a throwaway demo. Approver names are self-reported."""
+"""HTTP API. On localhost there is one implicit user. A hosted server (allowed_hosts set) needs a
+sign-in, and each account gets its own database file. Approver names are self-reported."""
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
@@ -16,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from .agent import ClaudeReasoner, Conflict, NotFound, PermissionDenied, TriageRunner
 from .agent.graph import MAX_STEPS, MIN_SUSTAINED, OPEN_RUNS
 from .agent.tools import MAX_TOOL_CALLS
+from .auth import Accounts, Credentials, Taken
 from .config import Settings
 from .evaluation import PROFILES, evaluate, evaluate_triage, training_runs
 from .ml import Ensemble
@@ -43,15 +46,48 @@ NO_LABELS = {"ground_truth"}  # only /reveal returns it
 WEB = Path(__file__).parent / "web"
 
 
-def get_store(request: Request) -> Store:
-    return request.app.state.store
+class Workspace:
+    """One person's database and the runners wired to it."""
+
+    def __init__(self, store: Store, runners: dict[str, TriageRunner]):
+        self.store, self.runners = store, runners
+
+    @property
+    def runner(self) -> TriageRunner:
+        return self.runners["clean"]  # decide() and resume() use no detector, so any runner serves them
+
+
+def bearer(authorization: str | None) -> str | None:
+    scheme, _, token = (authorization or "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" and token.strip() else None
+
+
+def get_workspace(request: Request, authorization: Annotated[str | None, Header()] = None) -> Workspace:
+    state = request.app.state
+    if state.accounts is None:  # local: one implicit user, the same database as before accounts
+        return state.workspace_for("local")
+    token = bearer(authorization)
+    found = state.accounts.user_for(token) if token else None
+    if found is None:
+        raise HTTPException(401, "sign in to continue", headers={"WWW-Authenticate": "Bearer"})
+    return state.workspace_for(found[0])
+
+
+WorkspaceDep = Annotated[Workspace, Depends(get_workspace)]
+
+
+def get_store(workspace: WorkspaceDep) -> Store:
+    return workspace.store
 
 
 StoreDep = Annotated[Store, Depends(get_store)]
 
 
-def build_runner(store: Store, settings: Settings, profile: Profile = "clean") -> TriageRunner:
-    """Fit detectors on that profile's healthy telemetry and wire the agent to the store."""
+def build_runner(
+    store: Store, settings: Settings, profile: Profile = "clean", detector: Ensemble | None = None
+) -> TriageRunner:
+    """Wire the agent to the store. Detectors are fitted on that profile's healthy telemetry,
+    unless a fitted one is passed in."""
 
     def mitigate(incident_id: str) -> None:
         incident = store.get(Incident, incident_id)
@@ -62,7 +98,7 @@ def build_runner(store: Store, settings: Settings, profile: Profile = "clean") -
     library = runbook_library()
     store.put(library)
     reasoner = ClaudeReasoner(settings.llm_model) if settings.reasoner == "claude" else None
-    detector = Ensemble().fit(training_runs(profile))
+    detector = detector or Ensemble().fit(training_runs(profile))
     return TriageRunner(store, detector, library, mitigate, reasoner)
 
 
@@ -83,6 +119,10 @@ def profile_of(store: Store, incident: Incident) -> Profile:
         if trace.action == "simulate" and trace.target == incident.id:
             return trace.details.get("profile", "clean")
     return "clean"
+
+
+def deleted_id(incident_id: str) -> str:
+    return f"del-{incident_id}"
 
 
 def runs_for(store: Store, incident: Incident) -> list[TriageState]:
@@ -109,7 +149,7 @@ def scorecard(seed_count: int) -> dict:
     }
 
 
-def guardrails(store: Store, settings: Settings) -> list[dict]:
+def guardrails(store: Store, settings: Settings, login: bool = False) -> list[dict]:
     """Invariants checked against the audit log, then the configured limits."""
     limit = 10_000
     traces = store.list(AuditTrace, limit=limit)
@@ -138,9 +178,11 @@ def guardrails(store: Store, settings: Settings) -> list[dict]:
          "detail": f"{MAX_STEPS} steps, {MAX_TOOL_CALLS} tool calls"},
         {"name": "Blip filter", "status": "info",
          "detail": f"anomalies under {MIN_SUSTAINED.seconds + 15} s escalate"},
+        {"name": "Authentication", "status": "info",
+         "detail": "sign-in required: each account has its own private data, approver names are self-reported"}
+        if login else
         {"name": "Authentication", "status": "warn",
-         "detail": "none: approver names are self-reported, "
-         + ("anyone with the link can act" if settings.allowed_hosts else "keep on localhost")},
+         "detail": "none: approver names are self-reported, keep on localhost"},
     ]
 
 
@@ -149,12 +191,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.store = SQLiteStore(settings.db_path)
-        app.state.runners = {
-            name: build_runner(app.state.store, settings, name) for name in PROFILES
-        }
-        # decide() and resume() use no detector, so any runner serves them.
-        app.state.runner = app.state.runners["clean"]
+        home = Path(settings.db_path).parent  # accounts and per-user databases live beside it
+        detectors = {name: Ensemble().fit(training_runs(name)) for name in PROFILES}
+        workspaces: dict[str, Workspace] = {}
+        lock = Lock()
+
+        def workspace_for(key: str) -> Workspace:
+            # shortcut: kept for the life of the process, which is fine for a demo; evict when accounts grow.
+            with lock:
+                if key not in workspaces:
+                    # The key is a server-made id, never a name, so it cannot point outside `users/`.
+                    path = settings.db_path if key == "local" else home / "users" / f"{key}.db"
+                    store = SQLiteStore(path)
+                    runners = {n: build_runner(store, settings, n, detectors[n]) for n in PROFILES}
+                    workspaces[key] = Workspace(store, runners)
+                return workspaces[key]
+
+        app.state.detectors = detectors
+        app.state.workspace_for = workspace_for
+        app.state.accounts = Accounts(home / "accounts.db") if settings.login_required else None
+        if app.state.accounts is None:
+            workspace_for("local")  # a bad database path fails at startup, not on the first request
         yield
 
     app = FastAPI(title="SentinelOps", version="0.1.0", lifespan=lifespan)
@@ -177,8 +234,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=listed(settings.cors_origins),
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-Trace-Id"],
+        allow_methods=["GET", "POST", "DELETE"],
+        # Sessions are bearer tokens in a header, not cookies, so no credentials mode is needed
+        # and a cross-origin console works without SameSite settings.
+        allow_headers=["Authorization", "Content-Type", "X-Trace-Id"],
     )
 
     for error, code in ((NotFound, 404), (Conflict, 409), (PermissionDenied, 403)):
@@ -189,6 +248,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     def health():
         return {"status": "ok", "mode": settings.mode}
+
+    def record(store: Store, correlation_id: str, action: str, target: str, trace_id: str | None = None,
+               record_id: str | None = None) -> None:
+        store.append_audit(
+            AuditTrace(
+                id=record_id or f"aud-{uuid4().hex}", ts=datetime.now(UTC), correlation_id=correlation_id,
+                trace_id=trace_id or uuid4().hex, actor="api", action=action, target=target,
+            )
+        )
+
+    def accounts_of(request: Request) -> Accounts:
+        if request.app.state.accounts is None:
+            raise HTTPException(404, "sign-in is off on this server")
+        return request.app.state.accounts
+
+    def sign_in(request: Request, user_id: str, username: str, action: str, trace_id: str | None) -> dict:
+        record(request.app.state.workspace_for(user_id).store, "account", action, user_id, trace_id)
+        return {"token": request.app.state.accounts.open_session(user_id), "username": username}
+
+    @app.get("/auth/session")
+    def auth_session(request: Request, authorization: Annotated[str | None, Header()] = None):
+        accounts, token = request.app.state.accounts, bearer(authorization)
+        found = accounts.user_for(token) if accounts and token else None
+        return {"required": accounts is not None, "username": found[1] if found else None}
+
+    @app.post("/auth/signup", status_code=201)
+    def signup(credentials: Credentials, request: Request, x_trace_id: TraceHeader = None):
+        try:
+            user_id = accounts_of(request).create(credentials)
+        except Taken as e:
+            raise Conflict(str(e)) from None
+        return sign_in(request, user_id, credentials.username, "account_created", x_trace_id)
+
+    @app.post("/auth/signin")
+    def signin(credentials: Credentials, request: Request, x_trace_id: TraceHeader = None):
+        found = accounts_of(request).check(credentials)
+        if found is None:
+            raise HTTPException(401, "wrong username or password")
+        return sign_in(request, *found, "signed_in", x_trace_id)
+
+    @app.post("/auth/signout", status_code=204)
+    def signout(request: Request, authorization: Annotated[str | None, Header()] = None) -> Response:
+        accounts, token = accounts_of(request), bearer(authorization)
+        found = accounts.user_for(token) if token else None
+        if token and found:
+            record(request.app.state.workspace_for(found[0]).store, "account", "signed_out", found[0])
+            accounts.close_session(token)
+        return Response(status_code=204)
 
     @app.get("/scenarios")
     def scenarios():
@@ -211,6 +318,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         existing = store.get(Incident, bundle.incident.id)
         if existing:  # writing it again would reopen a mitigated incident
             return existing
+        if store.get(AuditTrace, deleted_id(bundle.incident.id)):
+            # Its audit trail is permanent, so a second life under the same id would inherit the first's.
+            raise Conflict("that scenario, telemetry and seed were deleted: pick another seed")
         store.put(bundle.records())
         store.append_audit(
             AuditTrace(
@@ -234,11 +344,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def incident(incident_id: str, store: StoreDep) -> Incident:
         return find_incident(store, incident_id)
 
+    @app.delete("/incidents/{incident_id}", status_code=204)
+    def delete_incident(incident_id: str, store: StoreDep, x_trace_id: TraceHeader = None) -> Response:
+        found = find_incident(store, incident_id)
+        with TriageRunner._lock:  # a triage run may be starting for it
+            if any(r.status in OPEN_RUNS for r in runs_for(store, found)):
+                raise Conflict("a triage run for this incident is still open: decide on it first")
+            # The record of what was done stays, and marks the id as spent. Audit rows are never deleted.
+            record(store, found.correlation_id, "incident_deleted", found.id, x_trace_id,
+                   record_id=deleted_id(found.id))
+            store.purge(found.correlation_id)
+        return Response(status_code=204)
+
     @app.get("/incidents/{incident_id}/anomalies")
     def anomalies(incident_id: str, request: Request, store: StoreDep):
         found = find_incident(store, incident_id)
         profile = profile_of(store, found)
-        detector = request.app.state.runners[profile].detector
+        detector = request.app.state.detectors[profile]
         metrics = store.list(MetricSample, found.correlation_id, 10_000)
         logs = store.list(LogRecord, found.correlation_id, 10_000)
         if not metrics:
@@ -291,39 +413,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return store.list(AuditTrace, correlation_id, limit)
 
     @app.post("/incidents/{incident_id}/triage", status_code=201)
-    def start_triage(
-        incident_id: str, request: Request, store: StoreDep, x_trace_id: TraceHeader = None
-    ) -> TriageState:
-        found = find_incident(store, incident_id)
+    def start_triage(incident_id: str, workspace: WorkspaceDep, x_trace_id: TraceHeader = None) -> TriageState:
+        found = find_incident(workspace.store, incident_id)
         # Only these three fields reach the agent. The runner refuses repeats (409).
         target = TriageTarget(
             incident_id=found.id, correlation_id=found.correlation_id, service=found.service
         )
-        return request.app.state.runners[profile_of(store, found)].run(target, x_trace_id)
+        return workspace.runners[profile_of(workspace.store, found)].run(target, x_trace_id)
 
     @app.get("/triage")
     def triage_runs(store: StoreDep, correlation_id: str | None = None, limit: Limit = 1000) -> list[TriageState]:
         return store.list(TriageState, correlation_id, limit)
 
     @app.get("/triage/{run_id}")
-    def triage_run(run_id: str, request: Request) -> TriageState:
-        return request.app.state.runner.get(run_id)
+    def triage_run(run_id: str, workspace: WorkspaceDep) -> TriageState:
+        return workspace.runner.get(run_id)
 
     @app.post("/triage/{run_id}/decision")
-    def decide(run_id: str, decision: ApprovalDecision, request: Request) -> TriageState:
-        return request.app.state.runner.decide(run_id, decision)
+    def decide(run_id: str, decision: ApprovalDecision, workspace: WorkspaceDep) -> TriageState:
+        return workspace.runner.decide(run_id, decision)
 
     @app.post("/triage/{run_id}/resume")
-    def resume(run_id: str, request: Request) -> TriageState:
-        return request.app.state.runner.resume(run_id)
+    def resume(run_id: str, workspace: WorkspaceDep) -> TriageState:
+        return workspace.runner.resume(run_id)
 
     @app.get("/evaluation")
-    def evaluation(seeds: Annotated[int, Query(ge=1, le=20)] = 5):
+    def evaluation(_: WorkspaceDep, seeds: Annotated[int, Query(ge=1, le=20)] = 5):
+        # Computed from the simulator's fixed seeds and stored nowhere, so it holds no one's data;
+        # it needs a sign-in so that strangers cannot spend the server's time.
         return scorecard(seeds)
 
     @app.get("/guardrails")
     def guardrail_status(store: StoreDep):
-        return guardrails(store, settings)
+        return guardrails(store, settings, settings.login_required)
 
     # Last, so that it only catches paths no route claimed.
     app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

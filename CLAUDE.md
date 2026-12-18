@@ -75,5 +75,11 @@ approval), Phase 4 (operator console), Phase 5 (hardening, CI). Actions are simu
 - Audit traces are append-only (`append_audit`; SQLite triggers block update/delete).
 - Every state-changing endpoint writes an audit trace.
 - Callers depend on `Store`, not `SQLiteStore`.
-- No auth yet: `python -m sentinelops` binds to localhost only. Public hosting is opt-in, for a
-  throwaway demo (`docs/deploy.md`, `render.yaml`): `SENTINEL_ALLOWED_HOSTS`, `SENTINEL_CORS_ORIGINS`.
+- Accounts exist only when hosted (`Settings.login_required`: `SENTINEL_REQUIRE_LOGIN`, else true when
+  `SENTINEL_ALLOWED_HOSTS` is set). Locally there is no login and one implicit user on the old db file.
+  Each user has their own SQLite file (`users/u-*.db`), because incident ids are deterministic and
+  execution claims are keyed by incident id: never share one store between users. Sessions are opaque
+  bearer tokens stored as SHA-256 hashes (`sentinelops/auth.py`), so no secret key. `python -m sentinelops`
+  binds to localhost only. Public hosting is opt-in, for a throwaway demo (`docs/deploy.md`, `render.yaml`).
+- `DELETE /incidents/{id}` goes through `Store.purge`: removes incident, telemetry and runs, never audit
+  rows; writes an `incident_deleted` trace; 409 while a run is open; the id cannot be simulated again.

@@ -46,6 +46,9 @@ class Store(Protocol):
     def status_of(self, incident_id: str) -> str | None:
         """An incident's status, without the record that carries its labels. None if unknown."""
 
+    def purge(self, correlation_id: str) -> None:
+        """Delete one run's incident, telemetry and triage runs. Audit traces are never deleted."""
+
 
 class SQLiteStore:
     def __init__(self, path: str | Path):
@@ -101,6 +104,11 @@ class SQLiteStore:
     def status_of(self, incident_id: str) -> str | None:
         incident = self.get(Incident, incident_id)
         return incident.status.value if incident else None
+
+    def purge(self, correlation_id: str) -> None:
+        with closing(self._connect()) as db, db:
+            for model in (Incident, MetricSample, LogRecord, TriageState):
+                db.execute(f"DELETE FROM {TABLES[model][0]} WHERE correlation_id = ?", (correlation_id,))
 
     def list(
         self, model: type[T], correlation_id: str | None = None, limit: int = 1000

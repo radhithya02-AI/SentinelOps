@@ -3,10 +3,13 @@
 The console goes to Vercel as a static site; the API runs on a Python host. The steps use Render,
 whose settings are in [render.yaml](../render.yaml).
 
-**Read this first.** The API has no authentication. Everyone with the link shares one database, can
-simulate, approve or reject with any name, sees what others typed, and can keep the small server busy
-with evaluations. Remediation is simulated, so nothing real can be touched. Treat the data as public
-and disposable, and do not host it with `SENTINEL_REASONER=claude`: strangers would spend your money.
+**Read this first.** Hosted, the API asks visitors to sign up (it is on whenever `SENTINEL_ALLOWED_HOSTS`
+is set, or with `SENTINEL_REQUIRE_LOGIN=true`). Each account has its own SQLite file next to the main
+database, so people never see each other's incidents. There is no rate limiting, password reset or email,
+and the free disk is wiped on redeploy, accounts included. Visitors can still keep the small server busy
+with evaluations. Remediation is simulated, so nothing real can be touched. Do not host it with
+`SENTINEL_REASONER=claude`: strangers would spend your money. No secret key is needed: session tokens
+are random and stored hashed. The v1 page at the API root has no login, so it stops working when hosted.
 
 ## 1. Deploy the backend
 

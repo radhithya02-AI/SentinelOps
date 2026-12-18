@@ -66,7 +66,7 @@ describe("incident queue", () => {
 
   it("puts what needs a person first, then open by severity, then closed", () => {
     render(
-      <Queue loaded selected={null} onSelect={vi.fn()} runs={[]}
+      <Queue loaded selected={null} onSelect={vi.fn()} onDelete={vi.fn()} runs={[]}
         incidents={[incident("closed", "sev1", "mitigated"), incident("low", "sev3", "open"), incident("high", "sev1", "open")]} />,
     );
     expect(screen.getAllByRole("listitem").map((li) => li.textContent?.match(/high|low|closed/)?.[0])).toEqual(["high", "low", "closed"]);
